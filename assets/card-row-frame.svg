@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 420" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="rowScrim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#070505" stop-opacity="0.82"/>
+      <stop offset="23%" stop-color="#070505" stop-opacity="0.16"/>
+      <stop offset="50%" stop-color="#070505" stop-opacity="0"/>
+      <stop offset="77%" stop-color="#070505" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#070505" stop-opacity="0.86"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="280" height="420" fill="url(#rowScrim)"/>
+
+  <!-- Dark matte bevel + subtle glowing crimson hairline -->
+  <rect x="2" y="2" width="276" height="416" rx="14" fill="none" stroke="#180c0b" stroke-width="5"/>
+  <rect x="10" y="10" width="260" height="400" rx="10" fill="none" stroke="#e03226" stroke-width="1.4" stroke-opacity="0.38"/>
+
+  <!-- Gothic crimson corner brackets -->
+  <g stroke="#ff5244" stroke-width="1.8" stroke-opacity="0.48" fill="none" stroke-linecap="square">
+    <path d="M10 38 L10 18 Q10 10 18 10 L38 10"/>
+    <path d="M242 10 L262 10 Q270 10 270 18 L270 38"/>
+    <path d="M10 382 L10 402 Q10 410 18 410 L38 410"/>
+    <path d="M242 410 L262 410 Q270 410 270 402 L270 382"/>
+  </g>
+</svg>

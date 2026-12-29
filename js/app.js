@@ -15,15 +15,16 @@ import {
   TOTAL_CARDS,
 } from './engine.js';
 import { chooseAITurnMoves } from './ai.js';
+import { audioManager } from './audio.js';
 import { attachInputController } from './input.js';
 import {
   animateCardFlight,
   renderHand,
   renderPilesBoard,
   showToast,
-  spawnTrickCallout,
   updateDrawPileVisual,
 } from './ui.js';
+import { vfxManager } from './vfx.js';
 
 const STORAGE_KEY = 'the-game-stats-v1';
 
@@ -31,6 +32,13 @@ const ui = {
   // HUD
   btnMenu: document.getElementById('btn-menu'),
   btnRules: document.getElementById('btn-rules'),
+  btnAudio: document.getElementById('btn-audio'),
+  audioPopover: document.getElementById('audio-popover'),
+  audioMusicSource: document.getElementById('audio-music-source'),
+  toggleMusic: document.getElementById('toggle-music'),
+  sliderMusic: document.getElementById('slider-music'),
+  toggleSfx: document.getElementById('toggle-sfx'),
+  sliderSfx: document.getElementById('slider-sfx'),
   btnHideHand: document.getElementById('btn-hide-hand'),
   hudModeBadge: document.getElementById('hud-mode-badge'),
   hudDeckCount: document.getElementById('hud-deck-count'),
@@ -327,6 +335,33 @@ function render() {
   }
 }
 
+function syncAudioUI() {
+  const a = audioManager.getState();
+  const bothMuted = !a.musicEnabled && !a.sfxEnabled;
+  ui.btnAudio.classList.toggle('is-muted', bothMuted);
+  ui.btnAudio.querySelector('.icon-sound-on').classList.toggle('hidden', bothMuted);
+  ui.btnAudio.querySelector('.icon-sound-off').classList.toggle('hidden', !bothMuted);
+
+  ui.audioMusicSource.textContent = a.musicSource === 'lyria' ? 'Lyria 4 OST' : 'Dark Ambient';
+
+  ui.toggleMusic.textContent = a.musicEnabled ? 'ON' : 'OFF';
+  ui.toggleMusic.classList.toggle('active', a.musicEnabled);
+  ui.toggleMusic.setAttribute('aria-pressed', String(a.musicEnabled));
+  ui.sliderMusic.value = String(Math.round(a.musicVolume * 100));
+
+  ui.toggleSfx.textContent = a.sfxEnabled ? 'ON' : 'OFF';
+  ui.toggleSfx.classList.toggle('active', a.sfxEnabled);
+  ui.toggleSfx.setAttribute('aria-pressed', String(a.sfxEnabled));
+  ui.sliderSfx.value = String(Math.round(a.sfxVolume * 100));
+}
+
+function toggleAudioPopover(forceOpen) {
+  const shouldOpen =
+    typeof forceOpen === 'boolean' ? forceOpen : ui.audioPopover.classList.contains('hidden');
+  ui.audioPopover.classList.toggle('hidden', !shouldOpen);
+  ui.btnAudio.setAttribute('aria-expanded', String(shouldOpen));
+}
+
 function showResultModal() {
   if (!state || !state.result) return;
   const isNewBest = recordResultStats(state);
@@ -350,6 +385,16 @@ function showResultModal() {
   ui.resultNewBest.classList.toggle('hidden', !isNewBest);
 
   ui.overlayResult.classList.remove('hidden');
+
+  if (res.rating === 'victory') {
+    audioManager.playVictory();
+    vfxManager.triggerVictory();
+  } else if (res.rating === 'excellent') {
+    audioManager.playDefeat(true);
+    vfxManager.triggerExcellent();
+  } else {
+    audioManager.playDefeat(false);
+  }
 }
 
 function showHandoffCurtain(nextPlayer, summary = null, skipped = false) {
@@ -384,6 +429,8 @@ function showHandoffCurtain(nextPlayer, summary = null, skipped = false) {
 }
 
 function hideHandoffCurtain() {
+  audioManager.unlock();
+  audioManager.playHandoff();
   isHandHidden = false;
   ui.overlayHandoff.classList.add('hidden');
   render();
@@ -402,6 +449,7 @@ function handleSelectCard(card, opts = {}) {
     selectedCard = null;
   } else {
     selectedCard = card;
+    audioManager.playSelect();
     const valid = getValidPilesForCard(state, card);
     if (valid.length === 0) {
       showToast(`No valid pile for ${card} right now`, 'warn', 1500);
@@ -418,7 +466,7 @@ async function handlePlayCard(cardArg, pileId, originRect = null) {
 
   const valid = getValidPilesForCard(state, card);
   if (!valid.includes(pileId)) {
-    // Shake target pile gently
+    audioManager.playInvalid();
     const pileEl = ui.boardEl.querySelector(`.pile-drop-zone[data-pile-id="${pileId}"]`);
     if (pileEl) {
       pileEl.classList.remove('is-invalid-shake');
@@ -428,6 +476,9 @@ async function handlePlayCard(cardArg, pileId, originRect = null) {
     showToast(`Can't play ${card} on that pile`, 'warn', 1400);
     return;
   }
+
+  const prevPileDepth = state.piles[pileId].cards.length;
+  const pileDir = state.piles[pileId].dir;
 
   // Capture source rect for flight animation before removing card from DOM
   const handCardEl = ui.handEl.querySelector(`.hand-card[data-card="${card}"]`);
@@ -445,7 +496,6 @@ async function handlePlayCard(cardArg, pileId, originRect = null) {
     return;
   }
 
-  // Hide source card during flight
   if (handCardEl && !originRect) {
     handCardEl.style.visibility = 'hidden';
   }
@@ -459,11 +509,20 @@ async function handlePlayCard(cardArg, pileId, originRect = null) {
   isAnimating = false;
 
   if (outcome.backwards) {
-    const dirSign = state.piles[pileId].dir === 'asc' ? '-10' : '+10';
-    spawnTrickCallout(pileId, `${dirSign} TRICK!`);
-    showToast(`${dirSign} Backwards Trick!`, 'trick', 2000);
-    vibrate(30);
+    const dirSign = pileDir === 'asc' ? '-10' : '+10';
+    const combo = state.turnHistory.filter((m) => m.backwards).length;
+    audioManager.playBackwardsTrick(combo);
+    vfxManager.triggerBackwardsTrick(pileId, dirSign, combo);
+    showToast(combo >= 2 ? `×${combo} Backwards Trick Combo!` : `${dirSign} Backwards Trick!`, 'trick', 2000);
+    vibrate(combo >= 2 ? [30, 35, 35] : 30);
+  } else if (outcome.jump === 1 && prevPileDepth > 0) {
+    const diffText = pileDir === 'asc' ? '+1' : '-1';
+    audioManager.playTightJump(pileDir);
+    vfxManager.triggerTightJump(pileId, diffText);
+    vibrate(18);
   } else {
+    audioManager.playCardPlace(pileDir, outcome.jump);
+    vfxManager.triggerCardImpact(pileId);
     vibrate(10);
   }
 
@@ -518,6 +577,9 @@ async function runAITurn() {
     const pileEl = ui.boardEl.querySelector(`.pile-drop-zone[data-pile-id="${move.pileId}"]`);
     const toRect = pileEl ? pileEl.getBoundingClientRect() : null;
 
+    const prevPileDepth = state.piles[move.pileId].cards.length;
+    const pileDir = state.piles[move.pileId].dir;
+
     const res = playCard(state, move.card, move.pileId);
     if (!res.ok) break;
 
@@ -530,9 +592,17 @@ async function runAITurn() {
     lastPlayedPileId = move.pileId;
 
     if (res.backwards) {
-      const sign = state.piles[move.pileId].dir === 'asc' ? '-10' : '+10';
-      spawnTrickCallout(move.pileId, `${sign} TRICK!`);
+      const sign = pileDir === 'asc' ? '-10' : '+10';
+      const combo = state.turnHistory.filter((m) => m.backwards).length;
+      audioManager.playBackwardsTrick(combo);
+      vfxManager.triggerBackwardsTrick(move.pileId, sign, combo);
       showToast(`${aiPlayer.name} used ${sign} trick!`, 'trick', 2000);
+    } else if (res.jump === 1 && prevPileDepth > 0) {
+      audioManager.playTightJump(pileDir);
+      vfxManager.triggerTightJump(move.pileId, pileDir === 'asc' ? '+1' : '-1');
+    } else {
+      audioManager.playCardPlace(pileDir, res.jump);
+      vfxManager.triggerCardImpact(move.pileId);
     }
 
     render();
@@ -552,9 +622,18 @@ async function runAITurn() {
   }
 
   if (canEndTurn(state)) {
+    const hadDeck = state.drawPile.length > 0;
     const endRes = endTurn(state);
     isAITurnRunning = false;
     lastPlayedPileId = null;
+
+    if (endRes.drawnCount > 0) {
+      audioManager.playDraw(endRes.drawnCount);
+    }
+    if (hadDeck && state.drawPile.length === 0) {
+      audioManager.playDeckEmpty();
+      vfxManager.triggerDeckEmpty();
+    }
 
     if (endRes.summary) {
       const tNote =
@@ -593,8 +672,18 @@ function handleEndTurn() {
   if (!state || state.status !== 'playing' || !canEndTurn(state)) return;
   if (isAnimating || isAITurnRunning) return;
 
+  const hadDeck = state.drawPile.length > 0;
   const endRes = endTurn(state);
   if (!endRes.ok) return;
+
+  const deckJustEmptied = hadDeck && state.drawPile.length === 0;
+  if (endRes.drawnCount > 0) {
+    audioManager.playDraw(endRes.drawnCount);
+  }
+  if (deckJustEmptied) {
+    audioManager.playDeckEmpty();
+    vfxManager.triggerDeckEmpty();
+  }
 
   selectedCard = null;
   hoveredPileId = null;
@@ -614,7 +703,7 @@ function handleEndTurn() {
 
   if (endRes.skippedPartner && state.players.length > 1) {
     showToast(`Partner finished — ${nextPlayer.name} keeps playing!`, 'info', 2200);
-  } else if (state.drawPile.length === 0 && endRes.drawnCount > 0) {
+  } else if (deckJustEmptied) {
     showToast('Draw pile is now empty — min 1 card/turn!', 'trick', 2600);
   } else if (endRes.drawnCount > 0 && state.config.mode === 'solo') {
     showToast(`Drew ${endRes.drawnCount} card${endRes.drawnCount === 1 ? '' : 's'}`, 'info', 1300);
@@ -628,6 +717,9 @@ function handleEndTurn() {
 }
 
 function startNewGame() {
+  audioManager.unlock();
+  audioManager.playShuffle();
+
   aiRunToken += 1;
   isAITurnRunning = false;
   isAnimating = false;
@@ -710,9 +802,48 @@ ui.btnMenu.addEventListener('click', () => {
   ui.overlaySetup.classList.remove('hidden');
 });
 
-ui.btnRules.addEventListener('click', () => ui.overlayRules.classList.remove('hidden'));
+ui.btnRules.addEventListener('click', () => {
+  toggleAudioPopover(false);
+  ui.overlayRules.classList.remove('hidden');
+});
 ui.btnCloseRules.addEventListener('click', () => ui.overlayRules.classList.add('hidden'));
 ui.btnRulesOk.addEventListener('click', () => ui.overlayRules.classList.add('hidden'));
+
+// Audio popover controls
+ui.btnAudio.addEventListener('click', (ev) => {
+  ev.stopPropagation();
+  audioManager.unlock();
+  toggleAudioPopover();
+});
+ui.audioPopover.addEventListener('click', (ev) => ev.stopPropagation());
+ui.toggleMusic.addEventListener('click', () => {
+  audioManager.unlock();
+  audioManager.setMusicEnabled(!audioManager.getState().musicEnabled);
+});
+ui.sliderMusic.addEventListener('input', () => {
+  audioManager.unlock();
+  audioManager.setMusicVolume(Number(ui.sliderMusic.value) / 100);
+});
+ui.toggleSfx.addEventListener('click', () => {
+  audioManager.unlock();
+  const next = !audioManager.getState().sfxEnabled;
+  audioManager.setSfxEnabled(next);
+  if (next) audioManager.playSelect();
+});
+ui.sliderSfx.addEventListener('input', () => {
+  audioManager.unlock();
+  audioManager.setSfxVolume(Number(ui.sliderSfx.value) / 100);
+});
+document.addEventListener('click', () => {
+  if (!ui.audioPopover.classList.contains('hidden')) {
+    toggleAudioPopover(false);
+  }
+});
+
+// Unlock audio on first user gesture anywhere
+const firstGestureUnlock = () => audioManager.unlock();
+window.addEventListener('pointerdown', firstGestureUnlock, { once: true, passive: true });
+window.addEventListener('keydown', firstGestureUnlock, { once: true, passive: true });
 
 ui.btnHideHand.addEventListener('click', () => {
   if (!state || state.config.mode !== 'pass-and-play' || state.status !== 'playing') return;
@@ -737,7 +868,9 @@ ui.overlayRules.addEventListener('click', (ev) => {
 // Keyboard shortcuts for desktop players
 window.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
-    if (!ui.overlayRules.classList.contains('hidden')) {
+    if (!ui.audioPopover.classList.contains('hidden')) {
+      toggleAudioPopover(false);
+    } else if (!ui.overlayRules.classList.contains('hidden')) {
       ui.overlayRules.classList.add('hidden');
     } else if (selectedCard !== null) {
       selectedCard = null;
@@ -785,5 +918,8 @@ attachInputController({
   },
 });
 
-// Initialize setup view
+// Initialize VFX, audio UI, and setup view
+vfxManager.init();
+audioManager.subscribe(syncAudioUI);
+syncAudioUI();
 syncSetupUI();

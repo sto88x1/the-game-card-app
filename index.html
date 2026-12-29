@@ -47,6 +47,17 @@
             <path d="M4 4l16 16" />
           </svg>
         </button>
+        <button id="btn-audio" class="icon-btn" type="button" title="Music &amp; Sound Effects" aria-label="Audio settings" aria-expanded="false" aria-controls="audio-popover">
+          <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M11 5L6 9H3v6h3l5 4V5z" />
+            <path d="M15.5 8.5a5 5 0 010 7" />
+            <path d="M18.5 5.5a9 9 0 010 13" />
+          </svg>
+          <svg class="icon-sound-off hidden" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M11 5L6 9H3v6h3l5 4V5z" />
+            <path d="M16 9l5 6M21 9l-5 6" />
+          </svg>
+        </button>
         <button id="btn-rules" class="icon-btn" type="button" title="Rules &amp; Scoring" aria-label="Rules">
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <circle cx="12" cy="12" r="9" />
@@ -56,6 +67,28 @@
         </button>
       </div>
     </header>
+
+    <!-- AUDIO SETTINGS POPOVER -->
+    <div id="audio-popover" class="audio-popover hidden" role="dialog" aria-label="Audio settings">
+      <div class="ap-header">
+        <strong>Audio</strong>
+        <span id="audio-music-source" class="ap-badge">Dark Ambient</span>
+      </div>
+      <div class="ap-row">
+        <div class="ap-label-group">
+          <span class="ap-title">Music</span>
+          <button id="toggle-music" class="ap-toggle active" type="button" aria-pressed="true">ON</button>
+        </div>
+        <input id="slider-music" class="ap-slider" type="range" min="0" max="100" value="42" aria-label="Music volume" />
+      </div>
+      <div class="ap-row">
+        <div class="ap-label-group">
+          <span class="ap-title">Sound Effects</span>
+          <button id="toggle-sfx" class="ap-toggle active" type="button" aria-pressed="true">ON</button>
+        </div>
+        <input id="slider-sfx" class="ap-slider" type="range" min="0" max="100" value="78" aria-label="Sound effects volume" />
+      </div>
+    </div>
 
     <!-- MAIN PLAY TABLE -->
     <main id="game-table" class="game-table" aria-label="Playing table">
@@ -309,8 +342,10 @@
     <!-- TRANSIENT TOAST LAYER -->
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
-    <!-- DRAG / FLIGHT LAYER -->
-    <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
+    <!-- DRAG / FLIGHT & VFX LAYER -->
+    <div id="fx-layer" class="fx-layer" aria-hidden="true">
+      <canvas id="vfx-canvas" class="vfx-canvas"></canvas>
+    </div>
   </div>
 
   <script type="module" src="js/app.js"></script>

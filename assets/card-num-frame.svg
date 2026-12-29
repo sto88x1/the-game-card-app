@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 420" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="centerScrim" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#090706" stop-opacity="0"/>
+      <stop offset="24%" stop-color="#090706" stop-opacity="0.22"/>
+      <stop offset="36%" stop-color="#090706" stop-opacity="0.78"/>
+      <stop offset="50%" stop-color="#090706" stop-opacity="0.88"/>
+      <stop offset="64%" stop-color="#090706" stop-opacity="0.78"/>
+      <stop offset="76%" stop-color="#090706" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#090706" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cornerVignette" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#080605" stop-opacity="0.58"/>
+      <stop offset="22%" stop-color="#080605" stop-opacity="0"/>
+      <stop offset="78%" stop-color="#080605" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#080605" stop-opacity="0.68"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Subtle dark central band scrim so white center numerals stay razor sharp -->
+  <rect x="0" y="138" width="280" height="224" fill="url(#centerScrim)"/>
+  <!-- Corner contrast fade for top/bottom corner indices -->
+  <rect x="0" y="0" width="280" height="420" fill="url(#cornerVignette)"/>
+
+  <!-- Crisp matte obsidian outer border bevel -->
+  <rect x="2" y="2" width="276" height="416" rx="14" fill="none" stroke="#15100d" stroke-width="5"/>
+  <!-- Fine distressed inner gothic hairline -->
+  <rect x="10" y="10" width="260" height="400" rx="10" fill="none" stroke="#d86f28" stroke-width="1.2" stroke-opacity="0.34"/>
+
+  <!-- Subtle notched corner accent ticks -->
+  <g stroke="#f0a058" stroke-width="1.5" stroke-opacity="0.4" fill="none" stroke-linecap="square">
+    <path d="M10 34 L10 18 Q10 10 18 10 L34 10"/>
+    <path d="M246 10 L262 10 Q270 10 270 18 L270 34"/>
+    <path d="M10 386 L10 402 Q10 410 18 410 L34 410"/>
+    <path d="M246 410 L262 410 Q270 410 270 402 L270 386"/>
+  </g>
+</svg>
