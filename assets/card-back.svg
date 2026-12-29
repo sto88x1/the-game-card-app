@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 280 420" preserveAspectRatio="none">
+  <defs>
+    <radialGradient id="ashGlow" cx="50%" cy="38%" r="48%">
+      <stop offset="0%" stop-color="#6e6b68" stop-opacity="0.7"/>
+      <stop offset="52%" stop-color="#2e2b29" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#0a0909" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="boneAsh" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#b8b2ab"/>
+      <stop offset="48%" stop-color="#6a6560"/>
+      <stop offset="100%" stop-color="#171514"/>
+    </linearGradient>
+    <linearGradient id="fadeToBottom" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0a0909" stop-opacity="0"/>
+      <stop offset="54%" stop-color="#0a0909" stop-opacity="0.58"/>
+      <stop offset="72%" stop-color="#0a0909" stop-opacity="0.98"/>
+      <stop offset="100%" stop-color="#0a0909" stop-opacity="1"/>
+    </linearGradient>
+    <clipPath id="backClip">
+      <rect x="6" y="6" width="268" height="408" rx="14"/>
+    </clipPath>
+  </defs>
+
+  <rect width="280" height="420" fill="#0a0909"/>
+  <g clip-path="url(#backClip)">
+    <rect width="280" height="420" fill="#0a0909"/>
+    <ellipse cx="140" cy="162" rx="128" ry="140" fill="url(#ashGlow)"/>
+
+    <!-- Iconic ghostly skull silhouette (upper two-thirds) -->
+    <g transform="translate(140, 152)">
+      <path d="M0 -98 C-62 -98 -96 -52 -92 6 C-89 34 -76 54 -70 72 C-62 90 -52 98 -44 126 L44 126 C52 98 62 90 70 72 C76 54 89 34 92 6 C96 -52 62 -98 0 -98 Z" fill="url(#boneAsh)" opacity="0.78"/>
+      <!-- Shadowed dome cracks -->
+      <path d="M-26 -88 L-14 -56 L-28 -36 M16 -92 L8 -62 L24 -40 M-62 -52 L-42 -30 M56 -48 L36 -28" stroke="#0d0c0b" stroke-width="3" fill="none" stroke-linecap="round" opacity="0.7"/>
+      <!-- Deep forehead distress shadow -->
+      <path d="M-66 -46 C-34 -64 34 -64 66 -46 C42 -26 -42 -26 -66 -46 Z" fill="#181615" opacity="0.58"/>
+      <!-- Cheekbone highlights -->
+      <path d="M-82 24 C-68 46 -56 58 -36 62 L-54 24 Z" fill="#d4cfc7" opacity="0.22"/>
+      <path d="M82 24 C68 46 56 58 36 62 L54 24 Z" fill="#d4cfc7" opacity="0.22"/>
+      <!-- Deep obsidian eye sockets -->
+      <path d="M-64 -4 C-62 -26 -28 -28 -14 -10 C-8 2 -12 24 -28 28 C-48 32 -66 18 -64 -4 Z" fill="#090808"/>
+      <path d="M64 -4 C62 -26 28 -28 14 -10 C8 2 12 24 28 28 C48 32 66 18 64 -4 Z" fill="#090808"/>
+      <!-- Nasal hollow -->
+      <path d="M0 16 L-15 52 C-9 56 -3 48 0 44 C3 48 9 56 15 52 Z" fill="#090808"/>
+      <!-- Weathered teeth streaks -->
+      <g fill="#0c0b0a" opacity="0.78">
+        <rect x="-32" y="76" width="5" height="24" rx="1"/>
+        <rect x="-19" y="74" width="5" height="28" rx="1"/>
+        <rect x="-6" y="73" width="5" height="30" rx="1"/>
+        <rect x="7" y="73" width="5" height="30" rx="1"/>
+        <rect x="20" y="74" width="5" height="28" rx="1"/>
+        <rect x="33" y="76" width="4" height="24" rx="1"/>
+      </g>
+      <!-- Vertical distressed scratches across skull -->
+      <g fill="#0a0909" opacity="0.46">
+        <rect x="-54" y="-88" width="4" height="170"/>
+        <rect x="-24" y="-94" width="2.5" height="145"/>
+        <rect x="12" y="-92" width="3" height="190"/>
+        <rect x="44" y="-82" width="4" height="158"/>
+      </g>
+    </g>
+
+    <!-- Solid black bottom third for crisp THE GAME lettering -->
+    <rect width="280" height="420" fill="url(#fadeToBottom)"/>
+    <rect x="10" y="10" width="260" height="400" rx="12" fill="none" stroke="#24211f" stroke-width="1.5" opacity="0.7"/>
+  </g>
+</svg>

@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0e0c0b" />
+  <meta name="description" content="The Game — cooperative card game for 1 or 2 players on mobile, tablet, and desktop." />
+  <title>The Game</title>
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Oswald:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- TOP HUD BAR -->
+    <header class="hud-bar" aria-label="Game status and controls">
+      <div class="hud-left">
+        <button id="btn-menu" class="icon-btn" type="button" title="Menu / New Game" aria-label="Menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+        </button>
+        <div class="hud-brand">
+          <span class="brand-the">THE</span>
+          <span class="brand-game">GAME</span>
+        </div>
+        <span id="hud-mode-badge" class="mode-badge hidden">Solo</span>
+      </div>
+
+      <div class="hud-center">
+        <div class="stat-pill stat-deck" title="Cards left in draw pile">
+          <span class="mini-deck-icon" aria-hidden="true"></span>
+          <span class="stat-label">Deck</span>
+          <strong id="hud-deck-count">90</strong>
+        </div>
+        <div class="stat-pill stat-played" title="Cards laid out of 98">
+          <span class="stat-label">Laid</span>
+          <strong><span id="hud-played-count">0</span><span class="stat-dim">/98</span></strong>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <button id="btn-hide-hand" class="icon-btn hidden" type="button" title="Hide hand for partner" aria-label="Hide hand">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 12s3.6-6 9-6 9 6 9 6-3.6 6-9 6-9-6-9-6z" />
+            <circle cx="12" cy="12" r="2.8" />
+            <path d="M4 4l16 16" />
+          </svg>
+        </button>
+        <button id="btn-rules" class="icon-btn" type="button" title="Rules &amp; Scoring" aria-label="Rules">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M9.6 9.3a2.5 2.5 0 014.8.8c0 1.8-2.4 2.1-2.4 3.8" />
+            <circle cx="12" cy="17" r="0.9" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- MAIN PLAY TABLE -->
+    <main id="game-table" class="game-table" aria-label="Playing table">
+      <!-- Desktop/tablet left draw pile stack -->
+      <aside class="table-deck-column" aria-label="Draw pile">
+        <div id="draw-pile-visual" class="draw-pile-stack">
+          <div class="deck-layers" aria-hidden="true"></div>
+          <div class="card-back-face">
+            <div class="card-back-title">
+              <span class="cb-the">THE</span>
+              <span class="cb-game">GAME</span>
+            </div>
+            <div id="deck-pile-badge" class="deck-pile-badge">90</div>
+          </div>
+          <div id="deck-empty-slot" class="deck-empty-slot hidden">
+            <span class="empty-kicker">EMPTY</span>
+            <span class="empty-sub">Min 1 / turn</span>
+          </div>
+        </div>
+        <div id="deck-column-caption" class="deck-column-caption">Draw Pile</div>
+      </aside>
+
+      <!-- 4 Playing Row Columns (2x2 grid on mobile portrait, 4 columns on tablet/desktop) -->
+      <section id="piles-board" class="piles-board" aria-label="Four foundation piles">
+        <!-- Rendered dynamically by ui.js -->
+      </section>
+    </main>
+
+    <!-- BOTTOM DOCK: STATUS + END TURN + PLAYER HAND -->
+    <section class="bottom-dock" aria-label="Player turn and hand">
+      <div class="turn-bar">
+        <div class="turn-info">
+          <div class="turn-player-row">
+            <span id="turn-player-name" class="turn-player-name">Player 1</span>
+            <span id="turn-progress-pill" class="turn-progress-pill">0 / 2</span>
+          </div>
+          <p id="turn-hint-text" class="turn-hint-text">Play at least 2 cards</p>
+        </div>
+
+        <button id="btn-end-turn" class="btn-end-turn" type="button" disabled>
+          <span class="btn-end-label">End Turn</span>
+          <span id="btn-end-sub" class="btn-end-sub">Play 2 more</span>
+        </button>
+      </div>
+
+      <div id="hand-stage" class="hand-stage" aria-label="Your cards">
+        <div id="hand-cards" class="hand-cards">
+          <!-- Hand cards rendered dynamically -->
+        </div>
+        <div id="ai-hand-banner" class="ai-hand-banner hidden" aria-live="polite">
+          <div class="ai-thinking-dots" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+          <div class="ai-banner-copy">
+            <strong id="ai-banner-title">Partner AI is thinking…</strong>
+            <span id="ai-banner-sub">7 cards in partner hand</span>
+          </div>
+          <div id="ai-mini-backs" class="ai-mini-backs" aria-hidden="true"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- START / SETUP OVERLAY -->
+    <div id="overlay-setup" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="setup-title">
+      <div class="modal-card setup-card">
+        <div class="setup-hero">
+          <div class="hero-card-preview" aria-hidden="true">
+            <div class="hero-back-card">
+              <span class="cb-the">THE</span>
+              <span class="cb-game">GAME</span>
+            </div>
+          </div>
+          <div class="hero-text">
+            <h1 id="setup-title" class="setup-title">
+              <span class="title-the">THE</span>
+              <span class="title-game">GAME</span>
+            </h1>
+            <p class="setup-tagline">Play… as long as you can!</p>
+          </div>
+        </div>
+
+        <div class="setup-section">
+          <h2 class="setup-label">Players &amp; Mode</h2>
+          <div class="segmented-grid cols-3" role="radiogroup" aria-label="Game mode">
+            <button type="button" class="choice-btn active" data-mode="solo">
+              <strong>1 Player</strong>
+              <span>Solo · 8 cards</span>
+            </button>
+            <button type="button" class="choice-btn" data-mode="pass-and-play">
+              <strong>2 Players</strong>
+              <span>Pass &amp; Play · 7 cards</span>
+            </button>
+            <button type="button" class="choice-btn" data-mode="ai-coop">
+              <strong>AI Partner</strong>
+              <span>Co-op · 7 cards</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="setup-2p-options" class="setup-section hidden">
+          <div class="name-inputs">
+            <label class="field-label">
+              <span>Player 1</span>
+              <input id="input-p1-name" type="text" maxlength="16" value="Player 1" placeholder="Player 1" />
+            </label>
+            <label id="label-p2-name" class="field-label">
+              <span>Player 2</span>
+              <input id="input-p2-name" type="text" maxlength="16" value="Player 2" placeholder="Player 2" />
+            </label>
+          </div>
+          <div class="starter-row">
+            <span class="starter-label">Goes first:</span>
+            <div class="starter-pills">
+              <button type="button" class="pill-toggle active" data-starter="0" id="starter-p1">Player 1</button>
+              <button type="button" class="pill-toggle" data-starter="1" id="starter-p2">Player 2</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="setup-section">
+          <h2 class="setup-label">For Experts <span class="label-note">(optional)</span></h2>
+          <div class="expert-grid">
+            <button type="button" id="toggle-min3" class="expert-toggle" aria-pressed="false">
+              <span class="et-check" aria-hidden="true"></span>
+              <span class="et-copy">
+                <strong>Min 3 Cards / Turn</strong>
+                <small>Play 3 instead of 2 while deck lasts</small>
+              </span>
+            </button>
+            <button type="button" id="toggle-reduced-hand" class="expert-toggle" aria-pressed="false">
+              <span class="et-check" aria-hidden="true"></span>
+              <span class="et-copy">
+                <strong>Reduced Hand (-1)</strong>
+                <small>7 cards (1P) or 6 cards (2P)</small>
+              </span>
+            </button>
+          </div>
+        </div>
+
+        <div id="setup-best-score" class="best-score-bar">
+          <span class="best-label">Best Remaining</span>
+          <strong id="best-score-value">—</strong>
+          <span id="best-score-meta" class="best-meta">No games yet</span>
+        </div>
+
+        <div class="setup-actions">
+          <button id="btn-start-game" class="btn-primary btn-lg" type="button">Deal Cards</button>
+          <button id="btn-setup-rules" class="btn-ghost" type="button">How to Play</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2P PASS & PLAY PRIVACY CURTAIN -->
+    <div id="overlay-handoff" class="modal-overlay handoff-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="handoff-title">
+      <div class="modal-card handoff-card">
+        <div class="handoff-deck-icon" aria-hidden="true">
+          <span class="cb-the">THE</span>
+          <span class="cb-game">GAME</span>
+        </div>
+        <p id="handoff-summary" class="handoff-summary">Player 1 laid 2 cards and drew 2.</p>
+        <h2 id="handoff-title" class="handoff-title">Pass to Player 2</h2>
+        <p id="handoff-deck-info" class="handoff-deck-info">82 cards left in draw pile · Remember: don't reveal exact numbers!</p>
+        <button id="btn-reveal-hand" class="btn-primary btn-lg" type="button">Reveal Hand</button>
+      </div>
+    </div>
+
+    <!-- RULES & SCORING MODAL -->
+    <div id="overlay-rules" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="rules-title">
+      <div class="modal-card rules-card">
+        <div class="modal-header">
+          <h2 id="rules-title">Rules &amp; Scoring</h2>
+          <button id="btn-close-rules" class="icon-btn" type="button" aria-label="Close rules">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <div class="rules-body">
+          <section>
+            <h3>Goal</h3>
+            <p>Play cooperatively to lay all <strong>98 number cards (2–99)</strong> onto 4 piles: two <strong>ascending (1 → 99)</strong> and two <strong>descending (100 → 2)</strong>.</p>
+          </section>
+          <section>
+            <h3>Your Turn</h3>
+            <ul>
+              <li><strong>Standard:</strong> Lay at least <strong>2 cards</strong> (or <strong>3</strong> in Expert mode), one at a time, on any pile(s).</li>
+              <li><strong>Empty draw pile:</strong> Stop drawing — from now on you only need to play <strong>1 card</strong> per turn.</li>
+              <li>Refill your hand back to <strong>8 cards</strong> (1P) or <strong>7 cards</strong> (2P) after ending your turn (1 fewer in Reduced Hand mode).</li>
+            </ul>
+          </section>
+          <section class="rules-highlight">
+            <h3>The Backwards Trick (±10)</h3>
+            <p>You may play in the <strong>reverse direction</strong> if the card is <strong>exactly 10 away</strong> from the top card:</p>
+            <ul>
+              <li><strong>Ascending pile:</strong> Play <strong>37</strong> onto <strong>47</strong> (exactly 10 less).</li>
+              <li><strong>Descending pile:</strong> Play <strong>75</strong> onto <strong>65</strong> (exactly 10 more).</li>
+            </ul>
+            <p class="rules-note">You can chain backwards tricks as often as you like during your turn!</p>
+          </section>
+          <section>
+            <h3>2-Player Communication</h3>
+            <p>Never reveal or ask for exact card numbers. General advice like <em>"Don't jump high on this pile"</em> or <em>"Hold off on the last row"</em> is allowed.</p>
+          </section>
+          <section>
+            <h3>How Good Was the Team?</h3>
+            <div class="tier-list">
+              <div class="tier-row tier-win"><strong>0 left</strong><span>You beat The Game!</span></div>
+              <div class="tier-row tier-exc"><strong>1–9 left</strong><span>Excellent result!</span></div>
+              <div class="tier-row tier-good"><strong>10–19 left</strong><span>Strong effort</span></div>
+              <div class="tier-row tier-loss"><strong>20+ left</strong><span>Try again</span></div>
+            </div>
+          </section>
+          <section>
+            <h3>Controls</h3>
+            <p><strong>Touch &amp; Mouse:</strong> Tap a card then tap a highlighted pile, <em>or</em> drag a card directly onto any valid pile. <strong>Keyboard:</strong> <code>1–8</code> select card, <code>Q/W/E/R</code> place on piles 1–4, <code>Enter</code> end turn.</p>
+          </section>
+        </div>
+        <button id="btn-rules-ok" class="btn-primary" type="button">Got It</button>
+      </div>
+    </div>
+
+    <!-- GAME OVER / VICTORY MODAL -->
+    <div id="overlay-result" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="result-title">
+      <div class="modal-card result-card">
+        <div id="result-badge" class="result-badge">RESULT</div>
+        <h2 id="result-title" class="result-title">Game Over</h2>
+        <p id="result-desc" class="result-desc">Well played!</p>
+
+        <div class="result-stats">
+          <div class="result-stat">
+            <span class="rs-label">Remaining</span>
+            <strong id="result-remaining" class="rs-value">12</strong>
+          </div>
+          <div class="result-stat">
+            <span class="rs-label">Cards Laid</span>
+            <strong id="result-played" class="rs-value">86/98</strong>
+          </div>
+          <div class="result-stat">
+            <span class="rs-label">Turns</span>
+            <strong id="result-turns" class="rs-value">14</strong>
+          </div>
+        </div>
+
+        <p id="result-new-best" class="new-best-pill hidden">NEW BEST SCORE</p>
+
+        <div class="result-actions">
+          <button id="btn-play-again" class="btn-primary btn-lg" type="button">Play Again</button>
+          <button id="btn-change-mode" class="btn-ghost" type="button">Change Mode</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- TRANSIENT TOAST LAYER -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- DRAG / FLIGHT LAYER -->
+    <div id="fx-layer" class="fx-layer" aria-hidden="true"></div>
+  </div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

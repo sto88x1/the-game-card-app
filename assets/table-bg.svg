@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <radialGradient id="tableGlow" cx="50%" cy="46%" r="58%">
+      <stop offset="0%" stop-color="#2c2623"/>
+      <stop offset="48%" stop-color="#191615"/>
+      <stop offset="100%" stop-color="#0b0909"/>
+    </radialGradient>
+    <radialGradient id="warmEmber" cx="50%" cy="42%" r="42%">
+      <stop offset="0%" stop-color="#6b2814" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0b0909" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1200" height="800" fill="url(#tableGlow)"/>
+  <rect width="1200" height="800" fill="url(#warmEmber)"/>
+  <!-- Subtle weathered tabletop scuffs -->
+  <g stroke="#3a322d" stroke-opacity="0.12" stroke-width="1.5" fill="none">
+    <path d="M0 164 Q420 158 1200 170"/>
+    <path d="M0 398 Q620 404 1200 392"/>
+    <path d="M0 632 Q510 626 1200 638"/>
+  </g>
+</svg>

@@ -1,0 +1,789 @@
+/**
+ * Application controller for "The Game" browser app.
+ * Connects the pure rules engine, AI partner, responsive UI, input, and local stats.
+ */
+
+import {
+  canEndTurn,
+  createGame,
+  endTurn,
+  getMinRequiredForTurn,
+  getRemainingCount,
+  getValidPilesForCard,
+  isBackwardsTrick,
+  playCard,
+  TOTAL_CARDS,
+} from './engine.js';
+import { chooseAITurnMoves } from './ai.js';
+import { attachInputController } from './input.js';
+import {
+  animateCardFlight,
+  renderHand,
+  renderPilesBoard,
+  showToast,
+  spawnTrickCallout,
+  updateDrawPileVisual,
+} from './ui.js';
+
+const STORAGE_KEY = 'the-game-stats-v1';
+
+const ui = {
+  // HUD
+  btnMenu: document.getElementById('btn-menu'),
+  btnRules: document.getElementById('btn-rules'),
+  btnHideHand: document.getElementById('btn-hide-hand'),
+  hudModeBadge: document.getElementById('hud-mode-badge'),
+  hudDeckCount: document.getElementById('hud-deck-count'),
+  hudPlayedCount: document.getElementById('hud-played-count'),
+  // Board & Hand
+  tableEl: document.getElementById('game-table'),
+  boardEl: document.getElementById('piles-board'),
+  handEl: document.getElementById('hand-cards'),
+  aiHandBanner: document.getElementById('ai-hand-banner'),
+  aiBannerTitle: document.getElementById('ai-banner-title'),
+  aiBannerSub: document.getElementById('ai-banner-sub'),
+  aiMiniBacks: document.getElementById('ai-mini-backs'),
+  // Turn bar
+  turnPlayerName: document.getElementById('turn-player-name'),
+  turnProgressPill: document.getElementById('turn-progress-pill'),
+  turnHintText: document.getElementById('turn-hint-text'),
+  btnEndTurn: document.getElementById('btn-end-turn'),
+  btnEndSub: document.getElementById('btn-end-sub'),
+  // Setup modal
+  overlaySetup: document.getElementById('overlay-setup'),
+  setup2pOptions: document.getElementById('setup-2p-options'),
+  labelP2Name: document.getElementById('label-p2-name'),
+  inputP1Name: document.getElementById('input-p1-name'),
+  inputP2Name: document.getElementById('input-p2-name'),
+  starterP1: document.getElementById('starter-p1'),
+  starterP2: document.getElementById('starter-p2'),
+  toggleMin3: document.getElementById('toggle-min3'),
+  toggleReducedHand: document.getElementById('toggle-reduced-hand'),
+  bestScoreValue: document.getElementById('best-score-value'),
+  bestScoreMeta: document.getElementById('best-score-meta'),
+  btnStartGame: document.getElementById('btn-start-game'),
+  btnSetupRules: document.getElementById('btn-setup-rules'),
+  // Handoff curtain
+  overlayHandoff: document.getElementById('overlay-handoff'),
+  handoffSummary: document.getElementById('handoff-summary'),
+  handoffTitle: document.getElementById('handoff-title'),
+  handoffDeckInfo: document.getElementById('handoff-deck-info'),
+  btnRevealHand: document.getElementById('btn-reveal-hand'),
+  // Rules modal
+  overlayRules: document.getElementById('overlay-rules'),
+  btnCloseRules: document.getElementById('btn-close-rules'),
+  btnRulesOk: document.getElementById('btn-rules-ok'),
+  // Result modal
+  overlayResult: document.getElementById('overlay-result'),
+  resultBadge: document.getElementById('result-badge'),
+  resultTitle: document.getElementById('result-title'),
+  resultDesc: document.getElementById('result-desc'),
+  resultRemaining: document.getElementById('result-remaining'),
+  resultPlayed: document.getElementById('result-played'),
+  resultTurns: document.getElementById('result-turns'),
+  resultNewBest: document.getElementById('result-new-best'),
+  btnPlayAgain: document.getElementById('btn-play-again'),
+  btnChangeMode: document.getElementById('btn-change-mode'),
+};
+
+const setupConfig = {
+  mode: 'solo', // 'solo' | 'pass-and-play' | 'ai-coop'
+  minCardsPerTurn: 2,
+  reducedHand: false,
+  startingPlayerIndex: 0,
+};
+
+let state = null;
+let selectedCard = null;
+let hoveredPileId = null;
+let lastPlayedPileId = null;
+let isAnimating = false;
+let isAITurnRunning = false;
+let isHandHidden = false;
+let aiRunToken = 0;
+
+function vibrate(ms) {
+  try {
+    if (navigator.vibrate) navigator.vibrate(ms);
+  } catch {
+    // Ignore vibration errors
+  }
+}
+
+function getStatsKey(cfg = setupConfig) {
+  return `${cfg.mode}_m${cfg.minCardsPerTurn}_r${cfg.reducedHand ? 1 : 0}`;
+}
+
+function loadAllStats() {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveAllStats(stats) {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stats));
+  } catch {
+    // Ignore quota/storage errors
+  }
+}
+
+function recordResultStats(gameState) {
+  const stats = loadAllStats();
+  const key = getStatsKey(gameState.config);
+  const existing = stats[key] || { bestRemaining: null, games: 0, wins: 0 };
+  const remaining = gameState.result.remaining;
+
+  const isNewBest = existing.bestRemaining === null || remaining < existing.bestRemaining;
+  if (isNewBest) existing.bestRemaining = remaining;
+  existing.games += 1;
+  if (remaining === 0) existing.wins += 1;
+
+  stats[key] = existing;
+  saveAllStats(stats);
+  return isNewBest;
+}
+
+function refreshSetupBestScore() {
+  const stats = loadAllStats();
+  const entry = stats[getStatsKey(setupConfig)];
+  if (!entry || entry.bestRemaining === null) {
+    ui.bestScoreValue.textContent = '—';
+    ui.bestScoreMeta.textContent = 'No games yet';
+  } else {
+    ui.bestScoreValue.textContent =
+      entry.bestRemaining === 0 ? '0 (Victory!)' : `${entry.bestRemaining} left`;
+    ui.bestScoreMeta.textContent = `${entry.games} played · ${entry.wins} won`;
+  }
+}
+
+function refreshStarterLabels() {
+  const p1 = ui.inputP1Name.value.trim() || (setupConfig.mode === 'ai-coop' ? 'You' : 'Player 1');
+  const p2 =
+    setupConfig.mode === 'ai-coop'
+      ? 'Partner AI'
+      : ui.inputP2Name.value.trim() || 'Player 2';
+  ui.starterP1.textContent = p1;
+  ui.starterP2.textContent = p2;
+}
+
+function syncSetupUI() {
+  document.querySelectorAll('[data-mode]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.mode === setupConfig.mode);
+  });
+
+  const is2P = setupConfig.mode !== 'solo';
+  ui.setup2pOptions.classList.toggle('hidden', !is2P);
+
+  if (setupConfig.mode === 'ai-coop') {
+    ui.inputP1Name.value = ui.inputP1Name.value === 'Player 1' ? 'You' : ui.inputP1Name.value;
+    ui.labelP2Name.classList.add('hidden');
+  } else {
+    if (setupConfig.mode === 'pass-and-play' && ui.inputP1Name.value === 'You') {
+      ui.inputP1Name.value = 'Player 1';
+    }
+    ui.labelP2Name.classList.remove('hidden');
+  }
+
+  ui.starterP1.classList.toggle('active', setupConfig.startingPlayerIndex === 0);
+  ui.starterP2.classList.toggle('active', setupConfig.startingPlayerIndex === 1);
+
+  ui.toggleMin3.setAttribute('aria-pressed', String(setupConfig.minCardsPerTurn === 3));
+  ui.toggleMin3.classList.toggle('active', setupConfig.minCardsPerTurn === 3);
+  ui.toggleReducedHand.setAttribute('aria-pressed', String(setupConfig.reducedHand));
+  ui.toggleReducedHand.classList.toggle('active', setupConfig.reducedHand);
+
+  refreshStarterLabels();
+  refreshSetupBestScore();
+}
+
+function canHumanInteract() {
+  if (!state || state.status !== 'playing') return false;
+  if (isAnimating || isAITurnRunning || isHandHidden) return false;
+  if (!ui.overlaySetup.classList.contains('hidden')) return false;
+  if (!ui.overlayRules.classList.contains('hidden')) return false;
+  if (!ui.overlayResult.classList.contains('hidden')) return false;
+  if (!ui.overlayHandoff.classList.contains('hidden')) return false;
+  const active = state.players[state.currentPlayerIndex];
+  return Boolean(active && !active.isAI);
+}
+
+function getModeBadgeText(cfg) {
+  const modeLabel =
+    cfg.mode === 'solo' ? 'Solo' : cfg.mode === 'ai-coop' ? 'AI Co-op' : '2P Local';
+  const expertParts = [];
+  if (cfg.minCardsPerTurn === 3) expertParts.push('Min 3');
+  if (cfg.reducedHand) expertParts.push('-1 Hand');
+  return expertParts.length ? `${modeLabel} · ${expertParts.join(' ')}` : modeLabel;
+}
+
+function render() {
+  if (!state) return;
+
+  const active = state.players[state.currentPlayerIndex];
+  const minReq = getMinRequiredForTurn(state);
+  const deckCount = state.drawPile.length;
+  const remaining = getRemainingCount(state);
+  const laid = TOTAL_CARDS - remaining;
+
+  // HUD
+  ui.hudModeBadge.textContent = getModeBadgeText(state.config);
+  ui.hudModeBadge.classList.remove('hidden');
+  ui.hudDeckCount.textContent = String(deckCount);
+  ui.hudPlayedCount.textContent = String(laid);
+  ui.btnHideHand.classList.toggle(
+    'hidden',
+    state.config.mode !== 'pass-and-play' || state.status !== 'playing'
+  );
+  updateDrawPileVisual(deckCount);
+
+  // Determine valid & trick highlights for selected card
+  const validPileIds =
+    selectedCard !== null && !active.isAI && !isHandHidden
+      ? getValidPilesForCard(state, selectedCard)
+      : [];
+  const trickPileIds = validPileIds.filter((pid) =>
+    isBackwardsTrick(selectedCard, state.piles[pid])
+  );
+
+  renderPilesBoard(ui.boardEl, state, {
+    selectedCard: active.isAI || isHandHidden ? null : selectedCard,
+    validPileIds,
+    trickPileIds,
+    hoveredPileId,
+    lastPlayedPileId,
+  });
+
+  // Turn bar
+  ui.turnPlayerName.textContent = active.name;
+  ui.turnProgressPill.textContent =
+    deckCount === 0
+      ? `${state.cardsPlayedThisTurn} / 1 min`
+      : `${state.cardsPlayedThisTurn} / ${minReq}`;
+
+  const endAllowed = !active.isAI && !isHandHidden && !isAnimating && canEndTurn(state);
+  ui.btnEndTurn.disabled = !endAllowed;
+  ui.btnEndTurn.classList.toggle('is-ready', endAllowed);
+
+  const cardsStillNeeded = Math.max(0, minReq - state.cardsPlayedThisTurn);
+
+  if (state.status !== 'playing') {
+    ui.turnHintText.textContent = state.result ? state.result.label : 'Game over';
+    ui.btnEndSub.textContent = 'Finished';
+  } else if (active.isAI) {
+    ui.turnHintText.textContent =
+      state.cardsPlayedThisTurn === 0
+        ? 'Partner AI is planning its turn…'
+        : `Laid ${state.cardsPlayedThisTurn} card${state.cardsPlayedThisTurn === 1 ? '' : 's'}…`;
+    ui.btnEndSub.textContent = 'AI Turn';
+  } else if (active.hand.length === 0) {
+    ui.turnHintText.textContent = 'Hand empty — tap End Turn to continue';
+    ui.btnEndSub.textContent = deckCount > 0 ? `Draw ${Math.min(state.config.handLimit, deckCount)}` : 'Pass turn';
+  } else if (cardsStillNeeded > 0) {
+    ui.turnHintText.textContent =
+      deckCount === 0
+        ? 'Deck empty — play at least 1 card'
+        : `Play ${cardsStillNeeded} more card${cardsStillNeeded === 1 ? '' : 's'}`;
+    ui.btnEndSub.textContent = `Play ${cardsStillNeeded} more`;
+  } else {
+    const drawQty = Math.min(state.config.handLimit - active.hand.length, deckCount);
+    ui.turnHintText.textContent = 'Play more or end your turn';
+    ui.btnEndSub.textContent = drawQty > 0 ? `Draw ${drawQty}` : 'Next turn';
+  }
+
+  // Hand area vs AI partner banner
+  if (active.isAI) {
+    ui.handEl.classList.add('hidden');
+    ui.aiHandBanner.classList.remove('hidden');
+    ui.aiBannerTitle.textContent = `${active.name} is playing…`;
+    ui.aiBannerSub.textContent = `${active.hand.length} card${active.hand.length === 1 ? '' : 's'} in hand`;
+    ui.aiMiniBacks.innerHTML = Array.from({ length: active.hand.length })
+      .map(() => '<span class="ai-mini-back"></span>')
+      .join('');
+  } else {
+    ui.aiHandBanner.classList.add('hidden');
+    ui.handEl.classList.remove('hidden');
+
+    const unplayableCards = new Set();
+    const trickCards = new Set();
+    for (const card of active.hand) {
+      const vp = getValidPilesForCard(state, card);
+      if (vp.length === 0) {
+        unplayableCards.add(card);
+      } else if (vp.some((pid) => isBackwardsTrick(card, state.piles[pid]))) {
+        trickCards.add(card);
+      }
+    }
+
+    renderHand(ui.handEl, isHandHidden ? [] : active.hand, {
+      selectedCard,
+      unplayableCards,
+      trickCards,
+      disabled: !canHumanInteract(),
+    });
+  }
+}
+
+function showResultModal() {
+  if (!state || !state.result) return;
+  const isNewBest = recordResultStats(state);
+  const res = state.result;
+
+  ui.resultBadge.textContent =
+    res.rating === 'victory'
+      ? 'VICTORY'
+      : res.rating === 'excellent'
+      ? 'EXCELLENT'
+      : res.rating === 'good'
+      ? 'STRONG EFFORT'
+      : 'GAME OVER';
+  ui.resultBadge.className = `result-badge tier-${res.rating}`;
+
+  ui.resultTitle.textContent = res.label;
+  ui.resultDesc.textContent = res.description;
+  ui.resultRemaining.textContent = String(res.remaining);
+  ui.resultPlayed.textContent = `${res.played}/${TOTAL_CARDS}`;
+  ui.resultTurns.textContent = String(state.turnNumber);
+  ui.resultNewBest.classList.toggle('hidden', !isNewBest);
+
+  ui.overlayResult.classList.remove('hidden');
+}
+
+function showHandoffCurtain(nextPlayer, summary = null, skipped = false) {
+  isHandHidden = true;
+  selectedCard = null;
+  hoveredPileId = null;
+
+  if (summary) {
+    const trickNote =
+      summary.tricksUsed > 0
+        ? ` (including ${summary.tricksUsed} ±10 trick${summary.tricksUsed === 1 ? '' : 's'}!)`
+        : '';
+    const drawNote =
+      summary.cardsDrawn > 0 ? ` and drew ${summary.cardsDrawn}` : '';
+    ui.handoffSummary.textContent = skipped
+      ? `${summary.playerName} laid ${summary.cardsLaid} card${summary.cardsLaid === 1 ? '' : 's'}${trickNote} — partner has no cards left.`
+      : `${summary.playerName} laid ${summary.cardsLaid} card${summary.cardsLaid === 1 ? '' : 's'}${drawNote}${trickNote}.`;
+  } else {
+    ui.handoffSummary.textContent = 'Cards are dealt and ready.';
+  }
+
+  ui.handoffTitle.textContent = `Pass to ${nextPlayer.name}`;
+  const deckMsg =
+    state.drawPile.length === 0
+      ? 'Draw pile empty (min 1 card/turn)'
+      : `${state.drawPile.length} cards left in deck`;
+  ui.handoffDeckInfo.textContent = `${deckMsg} · Remember: don't reveal exact numbers!`;
+  ui.btnRevealHand.textContent = `Reveal ${nextPlayer.name}'s Hand`;
+
+  ui.overlayHandoff.classList.remove('hidden');
+  render();
+}
+
+function hideHandoffCurtain() {
+  isHandHidden = false;
+  ui.overlayHandoff.classList.add('hidden');
+  render();
+}
+
+function handleSelectCard(card, opts = {}) {
+  if (!state || state.status !== 'playing') return;
+  if (card === null) {
+    selectedCard = null;
+    hoveredPileId = null;
+    render();
+    return;
+  }
+
+  if (opts.toggle && selectedCard === card) {
+    selectedCard = null;
+  } else {
+    selectedCard = card;
+    const valid = getValidPilesForCard(state, card);
+    if (valid.length === 0) {
+      showToast(`No valid pile for ${card} right now`, 'warn', 1500);
+    }
+  }
+  render();
+}
+
+async function handlePlayCard(cardArg, pileId, originRect = null) {
+  if (!canHumanInteract()) return;
+
+  const card = cardArg !== null ? cardArg : selectedCard;
+  if (card === null) return;
+
+  const valid = getValidPilesForCard(state, card);
+  if (!valid.includes(pileId)) {
+    // Shake target pile gently
+    const pileEl = ui.boardEl.querySelector(`.pile-drop-zone[data-pile-id="${pileId}"]`);
+    if (pileEl) {
+      pileEl.classList.remove('is-invalid-shake');
+      void pileEl.offsetWidth;
+      pileEl.classList.add('is-invalid-shake');
+    }
+    showToast(`Can't play ${card} on that pile`, 'warn', 1400);
+    return;
+  }
+
+  // Capture source rect for flight animation before removing card from DOM
+  const handCardEl = ui.handEl.querySelector(`.hand-card[data-card="${card}"]`);
+  const fromRect = originRect || (handCardEl ? handCardEl.getBoundingClientRect() : null);
+  const pileEl = ui.boardEl.querySelector(`.pile-drop-zone[data-pile-id="${pileId}"]`);
+  const toRect = pileEl ? pileEl.getBoundingClientRect() : null;
+
+  selectedCard = null;
+  hoveredPileId = null;
+  isAnimating = true;
+
+  const outcome = playCard(state, card, pileId);
+  if (!outcome.ok) {
+    isAnimating = false;
+    return;
+  }
+
+  // Hide source card during flight
+  if (handCardEl && !originRect) {
+    handCardEl.style.visibility = 'hidden';
+  }
+
+  await animateCardFlight(card, fromRect, toRect, {
+    backwards: outcome.backwards,
+    duration: 210,
+  });
+
+  lastPlayedPileId = pileId;
+  isAnimating = false;
+
+  if (outcome.backwards) {
+    const dirSign = state.piles[pileId].dir === 'asc' ? '-10' : '+10';
+    spawnTrickCallout(pileId, `${dirSign} TRICK!`);
+    showToast(`${dirSign} Backwards Trick!`, 'trick', 2000);
+    vibrate(30);
+  } else {
+    vibrate(10);
+  }
+
+  render();
+
+  window.setTimeout(() => {
+    if (lastPlayedPileId === pileId) {
+      lastPlayedPileId = null;
+      const el = ui.boardEl.querySelector(`.pile-drop-zone[data-pile-id="${pileId}"]`);
+      if (el) el.classList.remove('is-just-played');
+    }
+  }, 420);
+
+  if (state.status !== 'playing') {
+    window.setTimeout(() => showResultModal(), 360);
+    return;
+  }
+
+  if (outcome.autoEndRecommended) {
+    showToast('Hand empty — ending turn automatically', 'info', 1600);
+    window.setTimeout(() => handleEndTurn(), 520);
+  }
+}
+
+async function runAITurn() {
+  const token = ++aiRunToken;
+  isAITurnRunning = true;
+  render();
+
+  await sleep(600);
+  if (token !== aiRunToken || !state || state.status !== 'playing') {
+    isAITurnRunning = false;
+    return;
+  }
+
+  const aiPlayer = state.players[state.currentPlayerIndex];
+  const moves = chooseAITurnMoves(state);
+  const deckEl = document.getElementById('ai-hand-banner');
+
+  for (const move of moves) {
+    if (token !== aiRunToken || !state || state.status !== 'playing') break;
+
+    const fromRect = deckEl ? deckEl.getBoundingClientRect() : null;
+    const fakeOrigin = fromRect
+      ? {
+          left: fromRect.left + fromRect.width / 2 - 36,
+          top: fromRect.top + fromRect.height / 2 - 54,
+          width: 72,
+          height: 108,
+        }
+      : null;
+    const pileEl = ui.boardEl.querySelector(`.pile-drop-zone[data-pile-id="${move.pileId}"]`);
+    const toRect = pileEl ? pileEl.getBoundingClientRect() : null;
+
+    const res = playCard(state, move.card, move.pileId);
+    if (!res.ok) break;
+
+    await animateCardFlight(move.card, fakeOrigin, toRect, {
+      backwards: res.backwards,
+      duration: 320,
+    });
+
+    if (token !== aiRunToken) break;
+    lastPlayedPileId = move.pileId;
+
+    if (res.backwards) {
+      const sign = state.piles[move.pileId].dir === 'asc' ? '-10' : '+10';
+      spawnTrickCallout(move.pileId, `${sign} TRICK!`);
+      showToast(`${aiPlayer.name} used ${sign} trick!`, 'trick', 2000);
+    }
+
+    render();
+
+    if (state.status !== 'playing') {
+      isAITurnRunning = false;
+      window.setTimeout(() => showResultModal(), 450);
+      return;
+    }
+
+    await sleep(420);
+  }
+
+  if (token !== aiRunToken || !state || state.status !== 'playing') {
+    isAITurnRunning = false;
+    return;
+  }
+
+  if (canEndTurn(state)) {
+    const endRes = endTurn(state);
+    isAITurnRunning = false;
+    lastPlayedPileId = null;
+
+    if (endRes.summary) {
+      const tNote =
+        endRes.summary.tricksUsed > 0
+          ? ` (${endRes.summary.tricksUsed} trick${endRes.summary.tricksUsed === 1 ? '' : 's'}!)`
+          : '';
+      showToast(
+        `${aiPlayer.name} laid ${endRes.summary.cardsLaid} & drew ${endRes.summary.cardsDrawn}${tNote}`,
+        'info',
+        2600
+      );
+    }
+
+    render();
+
+    if (state.status !== 'playing') {
+      window.setTimeout(() => showResultModal(), 400);
+      return;
+    }
+
+    if (endRes.skippedPartner) {
+      showToast(`${state.players[0].name} has no cards left — ${aiPlayer.name} continues!`, 'info', 2200);
+      runAITurn();
+    }
+  } else {
+    isAITurnRunning = false;
+    render();
+  }
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
+}
+
+function handleEndTurn() {
+  if (!state || state.status !== 'playing' || !canEndTurn(state)) return;
+  if (isAnimating || isAITurnRunning) return;
+
+  const endRes = endTurn(state);
+  if (!endRes.ok) return;
+
+  selectedCard = null;
+  hoveredPileId = null;
+
+  if (state.status !== 'playing') {
+    render();
+    window.setTimeout(() => showResultModal(), 320);
+    return;
+  }
+
+  const nextPlayer = state.players[state.currentPlayerIndex];
+
+  if (state.config.mode === 'pass-and-play' && !endRes.skippedPartner) {
+    showHandoffCurtain(nextPlayer, endRes.summary, false);
+    return;
+  }
+
+  if (endRes.skippedPartner && state.players.length > 1) {
+    showToast(`Partner finished — ${nextPlayer.name} keeps playing!`, 'info', 2200);
+  } else if (state.drawPile.length === 0 && endRes.drawnCount > 0) {
+    showToast('Draw pile is now empty — min 1 card/turn!', 'trick', 2600);
+  } else if (endRes.drawnCount > 0 && state.config.mode === 'solo') {
+    showToast(`Drew ${endRes.drawnCount} card${endRes.drawnCount === 1 ? '' : 's'}`, 'info', 1300);
+  }
+
+  render();
+
+  if (nextPlayer.isAI) {
+    runAITurn();
+  }
+}
+
+function startNewGame() {
+  aiRunToken += 1;
+  isAITurnRunning = false;
+  isAnimating = false;
+  isHandHidden = false;
+  selectedCard = null;
+  hoveredPileId = null;
+  lastPlayedPileId = null;
+
+  const p1 = ui.inputP1Name.value.trim() || (setupConfig.mode === 'ai-coop' ? 'You' : 'Player 1');
+  const p2 =
+    setupConfig.mode === 'ai-coop'
+      ? 'Partner AI'
+      : ui.inputP2Name.value.trim() || 'Player 2';
+
+  state = createGame({
+    mode: setupConfig.mode,
+    playerNames: setupConfig.mode === 'solo' ? [p1] : [p1, p2],
+    minCardsPerTurn: setupConfig.minCardsPerTurn,
+    reducedHand: setupConfig.reducedHand,
+    startingPlayerIndex: setupConfig.startingPlayerIndex,
+  });
+
+  // Reset board markup cleanly
+  ui.boardEl.innerHTML = '';
+  ui.overlaySetup.classList.add('hidden');
+  ui.overlayResult.classList.add('hidden');
+  ui.overlayHandoff.classList.add('hidden');
+  ui.overlayRules.classList.add('hidden');
+
+  const starter = state.players[state.currentPlayerIndex];
+
+  if (state.config.mode === 'pass-and-play') {
+    showHandoffCurtain(starter, null, false);
+    return;
+  }
+
+  render();
+
+  if (starter.isAI) {
+    runAITurn();
+  }
+}
+
+// Setup screen listeners
+document.querySelectorAll('[data-mode]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    setupConfig.mode = btn.dataset.mode;
+    syncSetupUI();
+  });
+});
+
+ui.inputP1Name.addEventListener('input', refreshStarterLabels);
+ui.inputP2Name.addEventListener('input', refreshStarterLabels);
+
+ui.starterP1.addEventListener('click', () => {
+  setupConfig.startingPlayerIndex = 0;
+  syncSetupUI();
+});
+ui.starterP2.addEventListener('click', () => {
+  setupConfig.startingPlayerIndex = 1;
+  syncSetupUI();
+});
+
+ui.toggleMin3.addEventListener('click', () => {
+  setupConfig.minCardsPerTurn = setupConfig.minCardsPerTurn === 3 ? 2 : 3;
+  syncSetupUI();
+});
+
+ui.toggleReducedHand.addEventListener('click', () => {
+  setupConfig.reducedHand = !setupConfig.reducedHand;
+  syncSetupUI();
+});
+
+ui.btnStartGame.addEventListener('click', startNewGame);
+ui.btnSetupRules.addEventListener('click', () => ui.overlayRules.classList.remove('hidden'));
+
+// In-game buttons
+ui.btnMenu.addEventListener('click', () => {
+  syncSetupUI();
+  ui.overlaySetup.classList.remove('hidden');
+});
+
+ui.btnRules.addEventListener('click', () => ui.overlayRules.classList.remove('hidden'));
+ui.btnCloseRules.addEventListener('click', () => ui.overlayRules.classList.add('hidden'));
+ui.btnRulesOk.addEventListener('click', () => ui.overlayRules.classList.add('hidden'));
+
+ui.btnHideHand.addEventListener('click', () => {
+  if (!state || state.config.mode !== 'pass-and-play' || state.status !== 'playing') return;
+  showHandoffCurtain(state.players[state.currentPlayerIndex], null, false);
+});
+
+ui.btnRevealHand.addEventListener('click', hideHandoffCurtain);
+ui.btnEndTurn.addEventListener('click', handleEndTurn);
+
+ui.btnPlayAgain.addEventListener('click', startNewGame);
+ui.btnChangeMode.addEventListener('click', () => {
+  ui.overlayResult.classList.add('hidden');
+  syncSetupUI();
+  ui.overlaySetup.classList.remove('hidden');
+});
+
+// Close rules overlay when clicking backdrop
+ui.overlayRules.addEventListener('click', (ev) => {
+  if (ev.target === ui.overlayRules) ui.overlayRules.classList.add('hidden');
+});
+
+// Keyboard shortcuts for desktop players
+window.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') {
+    if (!ui.overlayRules.classList.contains('hidden')) {
+      ui.overlayRules.classList.add('hidden');
+    } else if (selectedCard !== null) {
+      selectedCard = null;
+      render();
+    }
+    return;
+  }
+
+  if (!canHumanInteract()) return;
+
+  if (ev.key >= '1' && ev.key <= '8') {
+    const idx = Number(ev.key) - 1;
+    const hand = state.players[state.currentPlayerIndex].hand;
+    if (idx < hand.length) {
+      handleSelectCard(hand[idx], { toggle: true });
+    }
+    return;
+  }
+
+  const pileKeyMap = { q: 0, w: 1, e: 2, r: 3 };
+  const lower = ev.key.toLowerCase();
+  if (lower in pileKeyMap && selectedCard !== null) {
+    handlePlayCard(selectedCard, pileKeyMap[lower], null);
+    return;
+  }
+
+  if ((ev.key === 'Enter' || ev.key === ' ') && canEndTurn(state)) {
+    ev.preventDefault();
+    handleEndTurn();
+  }
+});
+
+// Attach unified pointer input (tap & drag)
+attachInputController({
+  handEl: ui.handEl,
+  boardEl: ui.boardEl,
+  tableEl: ui.tableEl,
+  canInteract: canHumanInteract,
+  getValidPiles: (card) => (state ? getValidPilesForCard(state, card) : []),
+  onSelectCard: handleSelectCard,
+  onPlayCard: handlePlayCard,
+  onHoverPileChange: (pileId) => {
+    hoveredPileId = pileId;
+    render();
+  },
+});
+
+// Initialize setup view
+syncSetupUI();
