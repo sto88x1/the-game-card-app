@@ -1,0 +1,15 @@
+# Local inspiration/reference photos (do not push third-party images)
+*.jfif
+
+# OS & editor artifacts
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Optional local tooling
+node_modules/
+npm-debug.log*
