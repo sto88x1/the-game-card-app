@@ -18,6 +18,15 @@ import { chooseAITurnMoves } from './ai.js';
 import { audioManager } from './audio.js';
 import { attachInputController } from './input.js';
 import {
+  exportRecordsJson,
+  getAggregateStats,
+  getLeaderboardEntries,
+  getSummaryForConfig,
+  importRecordsJson,
+  recordGameRun,
+  resetLeaderboard,
+} from './records.js';
+import {
   animateCardFlight,
   renderHand,
   renderPilesBoard,
@@ -26,19 +35,24 @@ import {
 } from './ui.js';
 import { vfxManager } from './vfx.js';
 
-const STORAGE_KEY = 'the-game-stats-v1';
-
 const ui = {
   // HUD
   btnMenu: document.getElementById('btn-menu'),
   btnRules: document.getElementById('btn-rules'),
+  btnRecords: document.getElementById('btn-records'),
+  btnSetupRecords: document.getElementById('btn-setup-records'),
   btnAudio: document.getElementById('btn-audio'),
   audioPopover: document.getElementById('audio-popover'),
   audioMusicSource: document.getElementById('audio-music-source'),
+  musicVolPct: document.getElementById('music-vol-pct'),
+  sfxVolPct: document.getElementById('sfx-vol-pct'),
   toggleMusic: document.getElementById('toggle-music'),
   sliderMusic: document.getElementById('slider-music'),
   toggleSfx: document.getElementById('toggle-sfx'),
   sliderSfx: document.getElementById('slider-sfx'),
+  btnAddTrack: document.getElementById('btn-add-track'),
+  inputLocalTrack: document.getElementById('input-local-track'),
+  musicTrackList: document.getElementById('music-track-list'),
   btnHideHand: document.getElementById('btn-hide-hand'),
   hudModeBadge: document.getElementById('hud-mode-badge'),
   hudDeckCount: document.getElementById('hud-deck-count'),
@@ -81,6 +95,19 @@ const ui = {
   overlayRules: document.getElementById('overlay-rules'),
   btnCloseRules: document.getElementById('btn-close-rules'),
   btnRulesOk: document.getElementById('btn-rules-ok'),
+  // Records modal
+  overlayRecords: document.getElementById('overlay-records'),
+  btnCloseRecords: document.getElementById('btn-close-records'),
+  recordsFilters: document.getElementById('records-filters'),
+  recStatGames: document.getElementById('rec-stat-games'),
+  recStatWins: document.getElementById('rec-stat-wins'),
+  recStatBest: document.getElementById('rec-stat-best'),
+  recStatCombo: document.getElementById('rec-stat-combo'),
+  recordsList: document.getElementById('records-list'),
+  btnExportRecords: document.getElementById('btn-export-records'),
+  btnImportRecords: document.getElementById('btn-import-records'),
+  inputImportRecords: document.getElementById('input-import-records'),
+  btnResetRecords: document.getElementById('btn-reset-records'),
   // Result modal
   overlayResult: document.getElementById('overlay-result'),
   resultBadge: document.getElementById('result-badge'),
@@ -109,6 +136,10 @@ let isAnimating = false;
 let isAITurnRunning = false;
 let isHandHidden = false;
 let aiRunToken = 0;
+let bestTrickComboThisGame = 0;
+let activeRecordFilter = 'all';
+let resetConfirmTimer = null;
+let lastSfxPreviewAt = 0;
 
 function vibrate(ms) {
   try {
@@ -118,46 +149,13 @@ function vibrate(ms) {
   }
 }
 
-function getStatsKey(cfg = setupConfig) {
-  return `${cfg.mode}_m${cfg.minCardsPerTurn}_r${cfg.reducedHand ? 1 : 0}`;
-}
-
-function loadAllStats() {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
-function saveAllStats(stats) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(stats));
-  } catch {
-    // Ignore quota/storage errors
-  }
-}
-
 function recordResultStats(gameState) {
-  const stats = loadAllStats();
-  const key = getStatsKey(gameState.config);
-  const existing = stats[key] || { bestRemaining: null, games: 0, wins: 0 };
-  const remaining = gameState.result.remaining;
-
-  const isNewBest = existing.bestRemaining === null || remaining < existing.bestRemaining;
-  if (isNewBest) existing.bestRemaining = remaining;
-  existing.games += 1;
-  if (remaining === 0) existing.wins += 1;
-
-  stats[key] = existing;
-  saveAllStats(stats);
-  return isNewBest;
+  const outcome = recordGameRun(gameState, { bestTrickCombo: bestTrickComboThisGame });
+  return outcome.isNewBest;
 }
 
 function refreshSetupBestScore() {
-  const stats = loadAllStats();
-  const entry = stats[getStatsKey(setupConfig)];
+  const entry = getSummaryForConfig(setupConfig);
   if (!entry || entry.bestRemaining === null) {
     ui.bestScoreValue.textContent = '—';
     ui.bestScoreMeta.textContent = 'No games yet';
@@ -166,6 +164,97 @@ function refreshSetupBestScore() {
       entry.bestRemaining === 0 ? '0 (Victory!)' : `${entry.bestRemaining} left`;
     ui.bestScoreMeta.textContent = `${entry.games} played · ${entry.wins} won`;
   }
+}
+
+function formatRecordDate(iso) {
+  try {
+    return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  } catch {
+    return '';
+  }
+}
+
+function modeShortLabel(mode) {
+  return mode === 'solo' ? '1P Solo' : mode === 'ai-coop' ? 'AI Partner' : '2P Local';
+}
+
+function renderRecordsModal() {
+  ui.recordsFilters.querySelectorAll('[data-record-filter]').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.recordFilter === activeRecordFilter);
+  });
+
+  const stats = getAggregateStats(activeRecordFilter);
+  ui.recStatGames.textContent = String(stats.games);
+  ui.recStatWins.textContent = stats.games > 0 ? `${stats.wins} (${stats.winRate}%)` : '0';
+  ui.recStatBest.textContent =
+    stats.bestRemaining === null
+      ? '—'
+      : stats.bestRemaining === 0
+      ? '0 🏆'
+      : `${stats.bestRemaining}`;
+  ui.recStatCombo.textContent = stats.bestCombo > 0 ? `×${stats.bestCombo}` : '—';
+
+  const entries = getLeaderboardEntries(activeRecordFilter, 30);
+  if (entries.length === 0) {
+    ui.recordsList.innerHTML =
+      '<div class="records-empty"><strong>No recorded games yet</strong><span>Finish a game to claim the #1 spot on this leaderboard.</span></div>';
+    return;
+  }
+
+  ui.recordsList.innerHTML = '';
+  entries.forEach((entry, idx) => {
+    const row = document.createElement('div');
+    row.className = `record-row tier-${entry.rating}`;
+    const rankNum = idx + 1;
+    const rankBadge = rankNum === 1 ? '🥇' : rankNum === 2 ? '🥈' : rankNum === 3 ? '🥉' : `#${rankNum}`;
+    const names = entry.playerNames.join(' & ');
+    const expertTags = [];
+    if (entry.minCardsPerTurn === 3) expertTags.push('Min 3');
+    if (entry.reducedHand) expertTags.push('-1 Hand');
+    const expertHtml = expertTags.length
+      ? `<span class="rec-tag rec-tag-exp">${expertTags.join(' ')}</span>`
+      : '';
+    const comboHtml =
+      entry.bestTrickCombo >= 2 ? `<span class="rec-tag rec-tag-combo">×${entry.bestTrickCombo} combo</span>` : '';
+
+    row.innerHTML = `
+      <div class="rec-rank ${rankNum <= 3 ? `top-${rankNum}` : ''}">${rankBadge}</div>
+      <div class="rec-main">
+        <div class="rec-top-line">
+          <strong class="rec-names"></strong>
+          <span class="rec-date">${formatRecordDate(entry.dateIso)}</span>
+        </div>
+        <div class="rec-tags">
+          <span class="rec-tag">${modeShortLabel(entry.mode)}</span>
+          ${expertHtml}
+          <span class="rec-tag rec-tag-dim">${entry.turns} turns</span>
+          ${comboHtml}
+        </div>
+      </div>
+      <div class="rec-score tier-${entry.rating}">
+        <strong>${entry.remaining}</strong>
+        <span>${entry.remaining === 0 ? 'WIN' : 'left'}</span>
+      </div>
+    `;
+    row.querySelector('.rec-names').textContent = names;
+    ui.recordsList.appendChild(row);
+  });
+}
+
+function openRecordsModal() {
+  toggleAudioPopover(false);
+  clearResetConfirm();
+  renderRecordsModal();
+  ui.overlayRecords.classList.remove('hidden');
+}
+
+function clearResetConfirm() {
+  if (resetConfirmTimer) {
+    clearTimeout(resetConfirmTimer);
+    resetConfirmTimer = null;
+  }
+  ui.btnResetRecords.textContent = 'Reset Leaderboard';
+  ui.btnResetRecords.classList.remove('is-confirming');
 }
 
 function refreshStarterLabels() {
@@ -213,6 +302,7 @@ function canHumanInteract() {
   if (isAnimating || isAITurnRunning || isHandHidden) return false;
   if (!ui.overlaySetup.classList.contains('hidden')) return false;
   if (!ui.overlayRules.classList.contains('hidden')) return false;
+  if (!ui.overlayRecords.classList.contains('hidden')) return false;
   if (!ui.overlayResult.classList.contains('hidden')) return false;
   if (!ui.overlayHandoff.classList.contains('hidden')) return false;
   const active = state.players[state.currentPlayerIndex];
@@ -335,6 +425,37 @@ function render() {
   }
 }
 
+function renderMusicTrackList(audioState) {
+  if (!ui.musicTrackList) return;
+  ui.musicTrackList.innerHTML = '';
+  for (const track of audioState.tracks) {
+    const isActive = track.id === audioState.selectedTrackId;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `track-item${isActive ? ' is-active' : ''}`;
+    btn.setAttribute('role', 'radio');
+    btn.setAttribute('aria-checked', String(isActive));
+    btn.dataset.trackId = track.id;
+
+    const statusIcon = isActive && audioState.musicEnabled ? '♪' : '○';
+    btn.innerHTML = `
+      <span class="track-indicator" aria-hidden="true">${statusIcon}</span>
+      <span class="track-copy">
+        <strong class="track-title"></strong>
+        <small class="track-sub"></small>
+      </span>
+      <span class="track-badge">${track.badge}</span>
+    `;
+    btn.querySelector('.track-title').textContent = track.title;
+    btn.querySelector('.track-sub').textContent = track.subtitle;
+    btn.addEventListener('click', () => {
+      audioManager.selectTrack(track.id);
+      showToast(`Now playing: ${track.title}`, 'info', 1600);
+    });
+    ui.musicTrackList.appendChild(btn);
+  }
+}
+
 function syncAudioUI() {
   const a = audioManager.getState();
   const bothMuted = !a.musicEnabled && !a.sfxEnabled;
@@ -342,17 +463,28 @@ function syncAudioUI() {
   ui.btnAudio.querySelector('.icon-sound-on').classList.toggle('hidden', bothMuted);
   ui.btnAudio.querySelector('.icon-sound-off').classList.toggle('hidden', !bothMuted);
 
-  ui.audioMusicSource.textContent = a.musicSource === 'lyria' ? 'Lyria 4 OST' : 'Dark Ambient';
+  ui.audioMusicSource.textContent = a.musicSource;
+
+  const musicPct = Math.round(a.musicVolume * 100);
+  const sfxPct = Math.round(a.sfxVolume * 100);
+  ui.musicVolPct.textContent = a.musicEnabled ? `${musicPct}%` : 'Muted';
+  ui.sfxVolPct.textContent = a.sfxEnabled ? `${sfxPct}%` : 'Muted';
 
   ui.toggleMusic.textContent = a.musicEnabled ? 'ON' : 'OFF';
   ui.toggleMusic.classList.toggle('active', a.musicEnabled);
   ui.toggleMusic.setAttribute('aria-pressed', String(a.musicEnabled));
-  ui.sliderMusic.value = String(Math.round(a.musicVolume * 100));
+  if (document.activeElement !== ui.sliderMusic) {
+    ui.sliderMusic.value = String(musicPct);
+  }
 
   ui.toggleSfx.textContent = a.sfxEnabled ? 'ON' : 'OFF';
   ui.toggleSfx.classList.toggle('active', a.sfxEnabled);
   ui.toggleSfx.setAttribute('aria-pressed', String(a.sfxEnabled));
-  ui.sliderSfx.value = String(Math.round(a.sfxVolume * 100));
+  if (document.activeElement !== ui.sliderSfx) {
+    ui.sliderSfx.value = String(sfxPct);
+  }
+
+  renderMusicTrackList(a);
 }
 
 function toggleAudioPopover(forceOpen) {
@@ -511,6 +643,7 @@ async function handlePlayCard(cardArg, pileId, originRect = null) {
   if (outcome.backwards) {
     const dirSign = pileDir === 'asc' ? '-10' : '+10';
     const combo = state.turnHistory.filter((m) => m.backwards).length;
+    if (combo > bestTrickComboThisGame) bestTrickComboThisGame = combo;
     audioManager.playBackwardsTrick(combo);
     vfxManager.triggerBackwardsTrick(pileId, dirSign, combo);
     showToast(combo >= 2 ? `×${combo} Backwards Trick Combo!` : `${dirSign} Backwards Trick!`, 'trick', 2000);
@@ -594,6 +727,7 @@ async function runAITurn() {
     if (res.backwards) {
       const sign = pileDir === 'asc' ? '-10' : '+10';
       const combo = state.turnHistory.filter((m) => m.backwards).length;
+      if (combo > bestTrickComboThisGame) bestTrickComboThisGame = combo;
       audioManager.playBackwardsTrick(combo);
       vfxManager.triggerBackwardsTrick(move.pileId, sign, combo);
       showToast(`${aiPlayer.name} used ${sign} trick!`, 'trick', 2000);
@@ -727,6 +861,7 @@ function startNewGame() {
   selectedCard = null;
   hoveredPileId = null;
   lastPlayedPileId = null;
+  bestTrickComboThisGame = 0;
 
   const p1 = ui.inputP1Name.value.trim() || (setupConfig.mode === 'ai-coop' ? 'You' : 'Player 1');
   const p2 =
@@ -809,7 +944,7 @@ ui.btnRules.addEventListener('click', () => {
 ui.btnCloseRules.addEventListener('click', () => ui.overlayRules.classList.add('hidden'));
 ui.btnRulesOk.addEventListener('click', () => ui.overlayRules.classList.add('hidden'));
 
-// Audio popover controls
+// Audio & Music Library popover controls
 ui.btnAudio.addEventListener('click', (ev) => {
   ev.stopPropagation();
   audioManager.unlock();
@@ -820,9 +955,10 @@ ui.toggleMusic.addEventListener('click', () => {
   audioManager.unlock();
   audioManager.setMusicEnabled(!audioManager.getState().musicEnabled);
 });
-ui.sliderMusic.addEventListener('input', () => {
+ui.sliderMusic.addEventListener('input', (ev) => {
+  const vol = Number(ev.target.value) / 100;
+  audioManager.setMusicVolume(vol);
   audioManager.unlock();
-  audioManager.setMusicVolume(Number(ui.sliderMusic.value) / 100);
 });
 ui.toggleSfx.addEventListener('click', () => {
   audioManager.unlock();
@@ -830,14 +966,99 @@ ui.toggleSfx.addEventListener('click', () => {
   audioManager.setSfxEnabled(next);
   if (next) audioManager.playSelect();
 });
-ui.sliderSfx.addEventListener('input', () => {
+ui.sliderSfx.addEventListener('input', (ev) => {
+  const vol = Number(ev.target.value) / 100;
+  audioManager.setSfxVolume(vol);
   audioManager.unlock();
-  audioManager.setSfxVolume(Number(ui.sliderSfx.value) / 100);
+  const now = performance.now();
+  if (now - lastSfxPreviewAt > 140) {
+    lastSfxPreviewAt = now;
+    audioManager.playSelect();
+  }
+});
+ui.sliderSfx.addEventListener('change', () => {
+  if (audioManager.getState().sfxEnabled) {
+    audioManager.playSelect();
+  }
+});
+ui.btnAddTrack.addEventListener('click', () => {
+  ui.inputLocalTrack.click();
+});
+ui.inputLocalTrack.addEventListener('change', () => {
+  const file = ui.inputLocalTrack.files && ui.inputLocalTrack.files[0];
+  if (file) {
+    const added = audioManager.addCustomTrack(file);
+    if (added) showToast(`Added track: ${added.title}`, 'info', 2000);
+  }
+  ui.inputLocalTrack.value = '';
 });
 document.addEventListener('click', () => {
   if (!ui.audioPopover.classList.contains('hidden')) {
     toggleAudioPopover(false);
   }
+});
+
+// Records & Leaderboard modal controls
+ui.btnRecords.addEventListener('click', openRecordsModal);
+ui.btnSetupRecords.addEventListener('click', openRecordsModal);
+ui.btnCloseRecords.addEventListener('click', () => {
+  clearResetConfirm();
+  ui.overlayRecords.classList.add('hidden');
+});
+ui.overlayRecords.addEventListener('click', (ev) => {
+  if (ev.target === ui.overlayRecords) {
+    clearResetConfirm();
+    ui.overlayRecords.classList.add('hidden');
+  }
+});
+ui.recordsFilters.querySelectorAll('[data-record-filter]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    activeRecordFilter = btn.dataset.recordFilter;
+    renderRecordsModal();
+  });
+});
+ui.btnExportRecords.addEventListener('click', () => {
+  const json = exportRecordsJson();
+  const blob = new Blob([json], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `the-game-leaderboard-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+  showToast('Leaderboard backup downloaded', 'info', 1800);
+});
+ui.btnImportRecords.addEventListener('click', () => {
+  ui.inputImportRecords.click();
+});
+ui.inputImportRecords.addEventListener('change', async () => {
+  const file = ui.inputImportRecords.files && ui.inputImportRecords.files[0];
+  ui.inputImportRecords.value = '';
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const restored = importRecordsJson(text);
+    renderRecordsModal();
+    refreshSetupBestScore();
+    showToast(`Restored ${restored.entries.length} record${restored.entries.length === 1 ? '' : 's'}`, 'info', 2200);
+  } catch (err) {
+    showToast(err.message || 'Could not restore backup', 'warn', 2400);
+  }
+});
+ui.btnResetRecords.addEventListener('click', () => {
+  if (!ui.btnResetRecords.classList.contains('is-confirming')) {
+    ui.btnResetRecords.textContent = 'Confirm Reset?';
+    ui.btnResetRecords.classList.add('is-confirming');
+    resetConfirmTimer = window.setTimeout(clearResetConfirm, 4000);
+    return;
+  }
+  clearResetConfirm();
+  resetLeaderboard();
+  renderRecordsModal();
+  refreshSetupBestScore();
+  showToast('Leaderboard reset', 'info', 1800);
 });
 
 // Unlock audio on first user gesture anywhere
@@ -870,6 +1091,9 @@ window.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
     if (!ui.audioPopover.classList.contains('hidden')) {
       toggleAudioPopover(false);
+    } else if (!ui.overlayRecords.classList.contains('hidden')) {
+      clearResetConfirm();
+      ui.overlayRecords.classList.add('hidden');
     } else if (!ui.overlayRules.classList.contains('hidden')) {
       ui.overlayRules.classList.add('hidden');
     } else if (selectedCard !== null) {

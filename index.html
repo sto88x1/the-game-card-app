@@ -47,6 +47,12 @@
             <path d="M4 4l16 16" />
           </svg>
         </button>
+        <button id="btn-records" class="icon-btn" type="button" title="Records &amp; Leaderboard" aria-label="Records">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 01-10 0V4z" />
+            <path d="M7 6H4v2a3 3 0 003 3M17 6h3v2a3 3 0 01-3 3" />
+          </svg>
+        </button>
         <button id="btn-audio" class="icon-btn" type="button" title="Music &amp; Sound Effects" aria-label="Audio settings" aria-expanded="false" aria-controls="audio-popover">
           <svg class="icon-sound-on" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M11 5L6 9H3v6h3l5 4V5z" />
@@ -68,25 +74,36 @@
       </div>
     </header>
 
-    <!-- AUDIO SETTINGS POPOVER -->
-    <div id="audio-popover" class="audio-popover hidden" role="dialog" aria-label="Audio settings">
+    <!-- AUDIO & MUSIC LIBRARY POPOVER -->
+    <div id="audio-popover" class="audio-popover hidden" role="dialog" aria-label="Audio settings and music library">
       <div class="ap-header">
-        <strong>Audio</strong>
-        <span id="audio-music-source" class="ap-badge">Dark Ambient</span>
+        <strong>Audio &amp; Music</strong>
+        <span id="audio-music-source" class="ap-badge">Lyria 4</span>
       </div>
       <div class="ap-row">
         <div class="ap-label-group">
           <span class="ap-title">Music</span>
+          <span id="music-vol-pct" class="ap-pct">42%</span>
           <button id="toggle-music" class="ap-toggle active" type="button" aria-pressed="true">ON</button>
         </div>
-        <input id="slider-music" class="ap-slider" type="range" min="0" max="100" value="42" aria-label="Music volume" />
+        <input id="slider-music" class="ap-slider" type="range" min="0" max="100" step="1" value="42" aria-label="Music volume" />
       </div>
       <div class="ap-row">
         <div class="ap-label-group">
           <span class="ap-title">Sound Effects</span>
+          <span id="sfx-vol-pct" class="ap-pct">78%</span>
           <button id="toggle-sfx" class="ap-toggle active" type="button" aria-pressed="true">ON</button>
         </div>
-        <input id="slider-sfx" class="ap-slider" type="range" min="0" max="100" value="78" aria-label="Sound effects volume" />
+        <input id="slider-sfx" class="ap-slider" type="range" min="0" max="100" step="1" value="78" aria-label="Sound effects volume" />
+      </div>
+      <div class="ap-divider"></div>
+      <div class="ap-library-header">
+        <span class="ap-library-title">Music Library</span>
+        <button id="btn-add-track" class="ap-add-btn" type="button">+ Add File</button>
+        <input id="input-local-track" type="file" accept="audio/*" class="hidden" aria-label="Add local audio track" />
+      </div>
+      <div id="music-track-list" class="music-track-list" role="radiogroup" aria-label="Background music tracks">
+        <!-- Rendered dynamically by app.js -->
       </div>
     </div>
 
@@ -229,9 +246,12 @@
         </div>
 
         <div id="setup-best-score" class="best-score-bar">
-          <span class="best-label">Best Remaining</span>
-          <strong id="best-score-value">—</strong>
-          <span id="best-score-meta" class="best-meta">No games yet</span>
+          <div class="best-score-copy">
+            <span class="best-label">Best Remaining</span>
+            <strong id="best-score-value">—</strong>
+            <span id="best-score-meta" class="best-meta">No games yet</span>
+          </div>
+          <button id="btn-setup-records" class="btn-mini" type="button">Records</button>
         </div>
 
         <div class="setup-actions">
@@ -252,6 +272,55 @@
         <h2 id="handoff-title" class="handoff-title">Pass to Player 2</h2>
         <p id="handoff-deck-info" class="handoff-deck-info">82 cards left in draw pile · Remember: don't reveal exact numbers!</p>
         <button id="btn-reveal-hand" class="btn-primary btn-lg" type="button">Reveal Hand</button>
+      </div>
+    </div>
+
+    <!-- RECORDS & LEADERBOARD MODAL -->
+    <div id="overlay-records" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="records-title">
+      <div class="modal-card records-card">
+        <div class="modal-header">
+          <h2 id="records-title">Records &amp; Leaderboard</h2>
+          <button id="btn-close-records" class="icon-btn" type="button" aria-label="Close records">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+
+        <div id="records-filters" class="records-filters" role="tablist" aria-label="Filter by mode">
+          <button type="button" class="pill-toggle active" data-record-filter="all">All</button>
+          <button type="button" class="pill-toggle" data-record-filter="solo">1P Solo</button>
+          <button type="button" class="pill-toggle" data-record-filter="pass-and-play">2P Local</button>
+          <button type="button" class="pill-toggle" data-record-filter="ai-coop">AI Partner</button>
+        </div>
+
+        <div class="records-stats-grid">
+          <div class="rec-stat">
+            <span class="rs-label">Games</span>
+            <strong id="rec-stat-games">0</strong>
+          </div>
+          <div class="rec-stat">
+            <span class="rs-label">Victories</span>
+            <strong id="rec-stat-wins">0</strong>
+          </div>
+          <div class="rec-stat">
+            <span class="rs-label">Best Score</span>
+            <strong id="rec-stat-best">—</strong>
+          </div>
+          <div class="rec-stat">
+            <span class="rs-label">Best Combo</span>
+            <strong id="rec-stat-combo">—</strong>
+          </div>
+        </div>
+
+        <div id="records-list" class="records-list" aria-live="polite">
+          <!-- Rendered dynamically by app.js -->
+        </div>
+
+        <div class="records-footer">
+          <button id="btn-export-records" class="btn-secondary-sm" type="button">Backup JSON</button>
+          <button id="btn-import-records" class="btn-secondary-sm" type="button">Restore Backup</button>
+          <input id="input-import-records" type="file" accept="application/json,.json" class="hidden" aria-label="Restore leaderboard JSON file" />
+          <button id="btn-reset-records" class="btn-danger-sm" type="button">Reset Leaderboard</button>
+        </div>
       </div>
     </div>
 
