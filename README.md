@@ -1,5 +1,7 @@
 # The Game — Browser Card Game
 
+**Play Live:** https://sto88x1.github.io/the-game-card-app/
+
 A responsive HTML5/CSS3/ES-Module browser app replicating the cooperative card game **The Game** (*Steffen Benndorf / NSV*), designed for **mobile phones, tablets, and laptops** with full **touch and mouse** support.
 
 ## Features
